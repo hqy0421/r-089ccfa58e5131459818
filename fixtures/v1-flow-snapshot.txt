@@ -1,0 +1,6 @@
+SBFLOW1
+connection_maximum=65536
+connection_committed=8192
+stream=0,16384,4096
+stream=1,8192,2048
+inflight=1,2048,3072

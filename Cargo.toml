@@ -1,0 +1,24 @@
+[package]
+name = "streambraid"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "A packet-oriented, flow-controlled multi-stream transport for loopback applications"
+
+[lib]
+name = "streambraid"
+path = "src/lib.rs"
+
+[[bin]]
+name = "streambraid-scenario"
+path = "src/bin/streambraid-scenario.rs"
+
+[[bin]]
+name = "streambraid-capture"
+path = "src/bin/streambraid-capture.rs"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
