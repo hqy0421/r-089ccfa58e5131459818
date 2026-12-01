@@ -154,6 +154,12 @@ impl Connection {
             return Ok(None);
         }
 
+        // Time-driven loss settlement runs on every transmit pass. Every
+        // settled packet is removed from LossRecovery's in-flight map exactly
+        // once, so this scan and the loss scan inside an Ack callback can never
+        // restore the same packet's frames a second time.
+        self.poll_loss_timeouts(now_micros)?;
+
         if self.loss.take_probe(now_micros) && self.control_queue.is_empty() {
             self.control_queue.push_back(Frame::Ping);
         }
@@ -378,13 +384,7 @@ impl Connection {
                     }
                 }
                 for packet in outcome.newly_lost {
-                    self.stats.packets_lost += 1;
-                    self.events.push_back(ConnectionEvent::PacketLost {
-                        packet_number: packet.packet_number,
-                    });
-                    for frame in packet.frames {
-                        self.restore_lost_frame(frame)?;
-                    }
+                    self.settle_lost_packet(packet)?;
                 }
                 Ok(())
             }
@@ -491,6 +491,32 @@ impl Connection {
         self.recv_streams.entry(stream_id).or_insert_with(|| {
             RecvStream::new(stream_id, maximum_ranges, maximum_hole_bytes)
         })
+    }
+
+    /// Runs the threshold/time loss scan and restores every lost packet's
+    /// frames. Safe to invoke from a timer or the transmit loop: `detect_lost`
+    /// removes packets from the in-flight map, so a packet already settled by
+    /// an Ack callback is never reported here (and vice versa).
+    pub fn poll_loss_timeouts(&mut self, now_micros: u64) -> Result<()> {
+        if matches!(self.state, ConnectionState::Closed { .. }) {
+            return Ok(());
+        }
+        let lost = self.loss.detect_lost(now_micros);
+        for packet in lost {
+            self.settle_lost_packet(packet)?;
+        }
+        Ok(())
+    }
+
+    fn settle_lost_packet(&mut self, packet: SentPacket) -> Result<()> {
+        self.stats.packets_lost += 1;
+        self.events.push_back(ConnectionEvent::PacketLost {
+            packet_number: packet.packet_number,
+        });
+        for frame in packet.frames {
+            self.restore_lost_frame(frame)?;
+        }
+        Ok(())
     }
 
     fn restore_lost_frame(&mut self, frame: SentFrame) -> Result<()> {
